@@ -378,6 +378,26 @@ def pick_metric(metrics: dict, candidates: list) -> str:
             return fmt_metric_value(metrics[key])
     return ""
 
+LOCAL_TIMEZONE = "Asia/Karachi"
+
+# Pages that show the latest AQI, so the footer can say when that data is from.
+PAGES_WITH_LATEST_AQI = {"Home", "Health Guidance", "Alerts"}
+
+
+def format_data_time(reading: dict | None) -> str:
+    """When the AQI data is from, in Hyderabad time, or "" if unknown.
+
+    This is the data's own timestamp from the API, never the time the page was
+    opened: the source data ends the day before, so the two are hours apart.
+    """
+    timestamp = pd.to_datetime((reading or {}).get("timestamp"), errors="coerce")
+    if pd.isna(timestamp):
+        return ""
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.tz_localize(LOCAL_TIMEZONE)
+    return timestamp.tz_convert(LOCAL_TIMEZONE).strftime("%d %b %Y, %I:%M %p PKT")
+
+
 def get_selected_model() -> str:
     return st.session_state.get("selected_model") or st.session_state.get("default_model", "lightgbm")
 
@@ -494,7 +514,7 @@ def render_home_page(selected_model: str):
     forecast = fetch_forecast(selected_model)
     alerts = fetch_alerts(selected_model)
     
-    st.subheader("📊 Current Air Quality Status")
+    st.subheader("📊 Latest Air Quality Status")
     
     if current_aqi:
         col_spacer1, col_aqi, col_spacer2 = st.columns([1, 2, 1])
@@ -505,12 +525,15 @@ def render_home_page(selected_model: str):
             st.markdown(f"""
                 <div class="aqi-category-box aqi-box-{category_name}">
                     <div style="font-size: 36px; margin-bottom: 10px;">{aqi_value:.0f}</div>
-                    <div>Current AQI</div>
+                    <div>Latest AQI</div>
                 </div>
             """, unsafe_allow_html=True)
+            data_time = format_data_time(current_aqi)
+            if data_time:
+                st.caption(f"Data from: {data_time}")
             st.caption(get_aqi_category_text(aqi_value))
     else:
-        st.error("❌ Unable to fetch current air quality data!")
+        st.error("❌ Unable to fetch the latest air quality data!")
       
     st.divider()
     
@@ -634,7 +657,7 @@ def render_home_page(selected_model: str):
     
     st.divider()
     
-    st.subheader("🌤️ Current Weather & Pollution Context")
+    st.subheader("🌤️ Latest Weather & Pollution Context")
     if current_aqi:
         with st.container():
             st.markdown("""
@@ -771,7 +794,7 @@ def render_health_guidance(selected_model: str):
     st.markdown("""
         <div class="header-title">
             <h1>❤️ Health Guidance & Recommendations</h1>
-            <p>Personalized health recommendations based on current AQI</p>
+            <p>Personalized health recommendations based on the latest AQI</p>
         </div>
     """, unsafe_allow_html=True)
     
@@ -788,7 +811,7 @@ def render_health_guidance(selected_model: str):
             st.markdown(f"""
                 <div class="aqi-category-box aqi-box-{category_name}">
                     <div style="font-size: 32px; margin-bottom: 10px;">{current_aqi:.0f}</div>
-                    <div>Current AQI Status</div>
+                    <div>Latest AQI</div>
                 </div>
             """, unsafe_allow_html=True)
         
@@ -967,7 +990,7 @@ def render_alerts(selected_model: str):
             col1, col2, col3 = st.columns(3)
             
             with col1:
-                st.metric("Current AQI", f"{current_aqi:.0f}")
+                st.metric("Latest AQI", f"{current_aqi:.0f}")
             
             with col2:
                 st.metric("Peak AQI (72h)", f"{peak_aqi:.0f}")
@@ -1187,11 +1210,14 @@ def main():
     elif page == "Model Info":
         render_model_info(selected_model)
     
+    data_time = format_data_time(fetch_current_aqi(selected_model)) if page in PAGES_WITH_LATEST_AQI else ""
+    data_label = f" | Data from: {data_time}" if data_time else ""
+
     st.divider()
-    st.markdown("""
+    st.markdown(f"""
         <div style='text-align: center; color: gray; font-size: 12px; padding: 20px;'>
             <p>AQI Predictor Dashboard | Real-time Air Quality Predictions</p>
-            <p>Location: Hyderabad, Sindh (25.3548°N, 68.3711°E) | Last Updated: """ + datetime.now().strftime('%Y-%m-%d %H:%M') + """</p>
+            <p>Location: Hyderabad, Sindh (25.3548°N, 68.3711°E){data_label}</p>
         </div>
     """, unsafe_allow_html=True)
 
